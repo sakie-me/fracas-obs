@@ -4,6 +4,8 @@
 
 Audio-reactive visuals for OBS, made for DJ sets. You put a filter on your scene, you pick your audio source, and the effects hit with the music. It runs live, inside OBS.
 
+**[⬇ Download Fracas](https://github.com/flrnce-me/fracas-obs/releases/latest)**: free, for Windows and Linux.
+
 <p>
   <img src="docs/captures/fil-fissures.jpg" alt="The wire and cracks over a burning forest" width="100%">
 </p>
@@ -45,9 +47,10 @@ Don't turn everything on at once. It looks like shit and nobody can see your sce
 
 ## Install
 
-Grab the download for your system on the Releases page.
+Grab the download for your system on [the Releases page](https://github.com/flrnce-me/fracas-obs/releases/latest).
 
 - **Windows**: close OBS, then run `fracas-obs-…-windows-x64-installer.exe`. It puts everything in the right place and uninstalls from "Installed apps".
+    Windows shows "Windows protected your PC"? That's expected, it isn't signed (a certificate is expensive, and Fracas is free). Click "More info", then "Run anyway". If you want to check your download, its SHA-256 hash is written on the release page.
 - **Ubuntu, Debian, Mint**: install the `.deb` package.
 - **Other Linux, Arch included**: no package yet, build it yourself (see below), then copy `fracas-obs` to `~/.config/obs-studio/plugins/`.
 
@@ -56,8 +59,6 @@ macOS and Flatpak aren't supported in this version.
 Then restart OBS.
 
 Fracas is tested with OBS 33 on Windows and CachyOS. Older OBS versions and the `.deb` package haven't been tested yet: if something breaks, tell me in the Issues.
-
-- **Windows shows "Windows protected your PC" when you run the installer**: that's expected, it isn't signed (a certificate is expensive, and Fracas is free). Click "More info", then "Run anyway". If you want to check your download, its SHA-256 hash is written on the release page.
 
 ## How to use it
 

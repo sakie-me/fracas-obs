@@ -4,6 +4,8 @@
 
 Des visuels qui réagissent au son dans OBS, faits pour les sets de DJ. Tu poses un filtre sur ta scène, tu choisis ta source audio, et les effets tapent avec la musique. Ça tourne en direct, dans OBS.
 
+**[⬇ Télécharger Fracas](https://github.com/flrnce-me/fracas-obs/releases/latest)** : gratuit, pour Windows et Linux.
+
 <p>
   <img src="docs/captures/fil-fissures.jpg" alt="Le fil et les fissures sur une forêt en feu" width="100%">
 </p>
@@ -45,9 +47,10 @@ N'allume pas tout en même temps. C'est moche et on ne voit plus rien de ta scè
 
 ## Installation
 
-Prends le téléchargement de ton système sur la page Releases.
+Prends le téléchargement de ton système sur [la page Releases](https://github.com/flrnce-me/fracas-obs/releases/latest).
 
 - **Windows** : ferme OBS, puis lance `fracas-obs-…-windows-x64-installer.exe`. Il met tout au bon endroit et se désinstalle depuis « Applications installées ».
+    Windows affiche « Windows a protégé votre ordinateur » ? C'est normal, il n'est pas signé (un certificat coûte cher, et Fracas est gratuit). Clique sur « Informations complémentaires », puis « Exécuter quand même ». Si tu veux vérifier ton téléchargement, son empreinte SHA-256 est écrite sur la page de la release.
 - **Ubuntu, Debian, Mint** : installe le paquet `.deb`.
 - **Autres Linux, Arch compris** : pas encore de paquet, compile-le toi-même (voir plus bas), puis copie `fracas-obs` dans `~/.config/obs-studio/plugins/`.
 
@@ -56,8 +59,6 @@ macOS et Flatpak ne sont pas pris en charge dans cette version.
 Puis relance OBS.
 
 Fracas est testé avec OBS 33 sous Windows et sous CachyOS. Les versions plus anciennes d'OBS et le paquet `.deb` n'ont pas encore été testés : si ça coince, dis-le-moi dans les Issues.
-
-- **Windows affiche « Windows a protégé votre ordinateur » quand tu lances l'installeur** : c'est normal, il n'est pas signé (un certificat coûte cher, et Fracas est gratuit). Clique sur « Informations complémentaires », puis « Exécuter quand même ». Si tu veux vérifier ton téléchargement, son empreinte SHA-256 est écrite sur la page de la release.
 
 ## Comment s'en servir
 
