@@ -1,0 +1,452 @@
+// fracas-obs — passe 2 : composition de la couche sur l'image, impacts (zoom sec, déchirures) et corruption
+// (lignes tordues, bandes de bruit, frange rouge/cyan, lignes de balayage). Porté de reference/shaders/impact.frag.
+// Éclairs, rayons, fissures : portés de la banque d'effets (../banque-effets/fx/formes.fx, validés le 31/10), dessinés
+// ici et pas dans la couche : la rémanence les recopierait en traînées floues.
+uniform float4x4 ViewProj;
+uniform texture2d image;         // l'image filtrée (la scène de l'utilisateur)
+uniform texture2d couche;
+uniform float2 res;
+uniform float temps;
+uniform float bass;
+uniform float kick;
+uniform float snare;
+uniform float act;
+uniform float dropF;
+uniform float snareN;
+uniform float w_impacts;
+uniform float w_corruption;
+uniform float recul;             // l'image recule quand les formes prennent l'écran
+uniform float voile;             // < 1 : coupe la lumière faible et diffuse de la couche (l'image reste lisible)
+uniform float strobe;
+uniform float inversion;
+uniform float4 couleur;          // teinte des formes (le rouge des drops déjà mêlé)
+uniform float creux;
+uniform float kickN;
+uniform float dropN;
+uniform float pouls;             // rayons : 1 sur chaque coup qui lance un rayon, retombe vite
+uniform float rayons_k;          // rayons : l'enveloppe du coup qui lance un rayon (comme kick)
+uniform float nervosite;         // 0 house … 10 J-core
+uniform float lueur;             // l'éclair éclaire la scène (un seul flash doux par éclair)
+uniform float w_eclairs;
+uniform float w_rayons;
+uniform float w_fissures;
+uniform float w_led;
+uniform float4 led;              // LED : niveau 0..1, -, mode (0 bas, 1 haut, 2 centre)
+uniform float4 led_bords;        // LED : colonnes actives (gauche, droite)
+uniform float4 led_coul;         // LED : couleur fixe (a = 1), ou a = 0 : celle de l'image
+uniform float4 eclair0;          // âge (s), graine, force, - ; force 0 = pas d'éclair
+uniform float4 eclair1;
+uniform float4 eclair2;
+uniform float4 eclair3;
+uniform float4 trajet0;          // départ (xy) et arrivée (zw), repère écran hauteur 1
+uniform float4 trajet1;
+uniform float4 trajet2;
+uniform float4 trajet3;
+uniform float4 fissure0;         // âge (s, -1 = aucune), graine, centre (repère écran)
+uniform float4 fissure1;
+uniform float4 fissure2;
+
+sampler_state lin {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in)
+{
+	VertData vert_out;
+	vert_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+	vert_out.uv  = v_in.uv;
+	return vert_out;
+}
+
+float hash(float2 p)
+{
+	p = frac(p * float2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return frac(p.x * p.y);
+}
+
+float vn(float x)
+{
+	float i = floor(x), f = frac(x);
+	return lerp(hash(float2(i, 3.0)), hash(float2(i + 1.0, 3.0)), f * f * (3.0 - 2.0 * f));
+}
+
+float sdSeg(float2 p, float2 a, float2 b)
+{
+	float2 pa = p - a, ba = b - a;
+	float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+	return length(pa - ba * h);
+}
+
+float2 tourne(float2 p, float a)
+{
+	float c = cos(a), s = sin(a);
+	return float2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+
+float3 teinte(float v)
+{
+	return v * lerp(couleur.rgb * 1.3, float3(1.0, 0.94, 0.86) * 1.2, smoothstep(0.5, 1.6, v));
+}
+
+// repère écran (centre 0, hauteur 1, y vers le haut) <-> uv
+float2 vers_p(float2 uv)  { return (uv - 0.5) * float2(res.x / res.y, 1.0); }
+float2 vers_uv(float2 p)  { return p / float2(res.x / res.y, 1.0) + 0.5; }
+
+// éclairs : « il pète, il traverse le ciel en faisant des branches partout, puis il disparaît :
+// rapide, violent ». Un tronc net et brisé, 2 à 4 branches dont une sur deux a une sous-branche, éteint en ~1/3 s.
+float2 point_trait(float2 a, float2 ab, float g, float t, float amp)
+{
+	float L = length(ab);
+	float2 n = float2(-ab.y, ab.x) / L;
+	float dv = (vn(t * 4.0 + g) - 0.5) * 0.36 + (vn(t * 11.0 + g * 2.0) - 0.5) * 0.2
+		 + (vn(t * 29.0 + g * 3.0) - 0.5) * 0.1 + (hash(float2(floor(t * 48.0), g)) - 0.5) * 0.05;
+	return a + ab * t + n * dv * min(L, 0.6) * amp * smoothstep(0.0, 0.12, t);
+}
+
+float trait(float2 p, float2 a, float2 ab, float g, float nseg, float amp)
+{
+	float dmin = 9.0;
+	float2 q0 = a;
+	for (int k = 1; k <= 40; k++) {
+		float fk = float(k);
+		if (fk > nseg)
+			break;
+		float2 q1 = point_trait(a, ab, g, fk / nseg, amp);
+		dmin = min(dmin, sdSeg(p, q0, q1));
+		q0 = q1;
+	}
+	return dmin;
+}
+
+float un_eclair(float2 p, float4 B, float4 P)
+{
+	if (B.z <= 0.0 || B.x > 0.36)
+		return 0.0;
+	float2 a = P.xy, ab = P.zw - P.xy;
+	float L = length(ab);
+	float coupe = 0.3 * min(L, 0.6) + 0.22;
+	float ds = sdSeg(p, a, P.zw);
+	if (ds > coupe)
+		return 0.0;                                                 // loin de l'éclair : rien à calculer
+	float fondu = smoothstep(coupe, coupe * 0.4, ds);              // le halo s'éteint avant la coupe (pas de bord)
+	float d = trait(p, a, ab, B.y, 40.0, 1.0);                      // le tronc
+	float db = 9.0;                                                 // les branches
+	float nb = 2.0 + floor(hash(float2(B.y, 9.0)) * 3.0);           // 2 à 4 branches
+	for (int r = 0; r < 4; r++) {
+		if (float(r) >= nb)
+			break;
+		float g = B.y + 7.3 * float(r + 1);
+		float t0 = 0.1 + 0.75 * hash(float2(g, 0.5));
+		float2 o = point_trait(a, ab, B.y, t0, 1.0);
+		float an = (hash(float2(g, 1.0)) > 0.5 ? 1.0 : -1.0) * (0.35 + 0.6 * hash(float2(g, 2.0)));
+		float2 v = tourne(ab, an) * (0.2 + 0.35 * hash(float2(g, 4.0))) * (1.0 - 0.4 * t0);
+		db = min(db, trait(p, o, v, g, 20.0, 0.8));
+		float t1 = 0.3 + 0.4 * hash(float2(g, 5.0));
+		float2 o2 = point_trait(o, v, g, t1, 0.8);
+		if (hash(float2(g, 6.0)) > 0.5)                             // une branche sur deux a sa sous-branche
+			db = min(db, trait(p, o2, tourne(v, -an * 0.8) * 0.6, g + 3.1, 12.0, 0.7));
+	}
+	// il pète, se rallume deux fois en faiblissant, puis s'éteint
+	float age = B.x;
+	float rythme = step(age, 0.05) + 0.85 * step(0.085, age) * step(age, 0.13) + 0.6 * step(0.18, age) * step(age, 0.22)
+		       + 0.25 * step(0.22, age);
+	float lum = rythme * exp(-age * 4.0) * smoothstep(0.36, 0.28, age) * B.z;
+	float w = 0.0011 + 0.0012 * B.z;                                // ~1,5 à 2,5 px en 1080p : net
+	float tronc = smoothstep(w, w * 0.3, d) * 4.0 + 1.4 * exp(-d * 160.0) + 0.35 * exp(-d * 22.0) * fondu;
+	float branches = smoothstep(w * 0.6, w * 0.15, db) * 2.6 + 0.7 * exp(-db * 220.0) + 0.12 * exp(-db * 30.0) * fondu;
+	return (tronc + branches) * lum;
+}
+
+// rayons (Summoning) : lames de lumière depuis le centre, sur les drops et les kicks quand ça envoie.
+// selon la nervosité — house (0) : larges, diffus, qui dérivent et changent tous les 16 kicks ;
+// J-core (10) : fins, nets, qui sautent à chaque kick.
+float rayons(float2 p)
+{
+	float r = length(p), a = atan2(p.y, p.x);
+	float nv = clamp(nervosite / 10.0, 0.0, 1.0);
+	float n = 7.0 + floor(hash(float2(dropN, 1.0)) * 9.0);
+	float force = dropF * 1.2 + lerp(rayons_k * act * 0.6, pouls * pouls * pouls * 1.1, nv) * step(lerp(0.4, 0.55, nv), act);
+	float cran = floor(kickN / max(1.0, floor(lerp(16.0, 1.0, nv) + 0.5)));
+	float acc = 0.0;
+	for (int k = 0; k < 16; k++) {
+		float fk = float(k);
+		if (fk >= n)
+			break;
+		float ak = hash(float2(fk, dropN + cran)) * 6.2831853 + temps * 0.06 * (1.0 - nv) * (hash(float2(fk, 5.0)) - 0.5);
+		float x = a - ak + 3.14159265;
+		float da = abs(x - 6.2831853 * floor(x / 6.2831853) - 3.14159265) * r;     // distance au rayon (écran)
+		float hl = hash(float2(fk, 3.0 + dropN));
+		float larg = lerp(0.012 + 0.03 * hl, 0.0007 + 0.0012 * hl, nv) * (1.0 + r * lerp(3.0, 0.6, nv));
+		float net = smoothstep(larg, 0.0, da);
+		float doux = exp(-da * da / (larg * larg) * 1.5);
+		float lg = 0.35 + 1.3 * hash(float2(fk, 9.0 + dropN));
+		acc += lerp(doux * 0.7, net * 2.8 + 0.4 * exp(-da * 900.0), nv) * smoothstep(lg, lg * 0.25, r) * smoothstep(0.02, 0.12, r);
+	}
+	return acc * force;
+}
+
+// fissures : un éclat dans un pare-brise (« pas une toile d'araignée »). Une étoile de fissures
+// DROITES depuis le point d'impact, et autour le réseau d'éclats de Summoning. Tout casse d'un coup, cicatrise en ~14 s.
+float2 h2(float2 p) { return float2(hash(p), hash(p + 17.31)); }
+
+float fis_n(float4 F) { return 10.0 + floor(hash(float2(F.y, 1.0)) * 7.0); }      // 10 à 16 fissures droites
+
+float fis_angle(float4 F, float k)
+{
+	float N = fis_n(F);
+	float kk = k - N * floor(k / N);
+	return (k + 0.8 * (hash(float2(kk, F.y + 2.0)) - 0.5)) * 6.2831853 / N + F.y;
+}
+
+float fis_coeur(float4 F) { return 0.028 + 0.02 * hash(float2(F.y, 3.0)); }
+
+float fis_vie(float4 F) { return F.x >= 0.0 && F.x < 14.0 ? exp(-max(0.0, F.x - 1.5) * 0.25) : 0.0; }
+
+// bords de cellules de Voronoï : droits, ils ne tournent qu'aux points de rencontre, une seule échelle
+float fis_reseau(float2 x, float g)
+{
+	float2 n = floor(x), f = frac(x), mg = float2(0.0, 0.0), mr = float2(0.0, 0.0);
+	float md = 8.0;
+	for (int j = -1; j <= 1; j++)
+		for (int i = -1; i <= 1; i++) {
+			float2 c = float2(float(i), float(j));
+			float2 r = c + h2(n + c + g) - f;
+			float d = dot(r, r);
+			if (d < md) {
+				md = d;
+				mr = r;
+				mg = c;
+			}
+		}
+	md = 8.0;
+	for (int j2 = -2; j2 <= 2; j2++)
+		for (int i2 = -2; i2 <= 2; i2++) {
+			float2 c = mg + float2(float(i2), float(j2));
+			float2 r = c + h2(n + c + g) - f;
+			if (dot(mr - r, mr - r) > 0.00001)
+				md = min(md, dot(0.5 * (mr + r), normalize(r - mr)));
+		}
+	return md;
+}
+
+float un_impact(float2 p, float4 F)
+{
+	float vie = fis_vie(F);
+	if (vie <= 0.0)
+		return 0.0;
+	float2 q = p - F.zw;
+	float lq = length(q);
+	float N = fis_n(F);
+	float k0 = floor((atan2(q.y, q.x) - F.y) / 6.2831853 * N);
+	float d = 9.0;
+	for (int dk = -2; dk <= 2; dk++) {
+		float k = k0 + float(dk);
+		float kk = k - N * floor(k / N);
+		float a = fis_angle(F, k);
+		float2 u = float2(cos(a), sin(a));
+		float h = hash(float2(kk, F.y + 4.0));
+		float L = 0.15 + 1.1 * h;
+		d = min(d, sdSeg(q, float2(0.0, 0.0), u * L));             // droites, depuis le point d'impact
+	}
+	float etendue = 0.35 + 0.55 * hash(float2(F.y, 12.0));         // l'étendue du réseau
+	float dv = fis_reseau(q * 3.5, F.y) / 3.5;
+	d = min(d, dv + smoothstep(etendue * 0.8, etendue, lq) * 0.02);
+	float ep = 0.0011 * lerp(1.0, 0.45, clamp(lq / 1.2, 0.0, 1.0)); // plus fines loin de l'impact
+	float tr = smoothstep(ep, ep * 0.3, d) + 0.35 * exp(-d * 900.0);
+	float pt = exp(-lq * 90.0) * 1.5;                               // le point d'impact, juste un éclat lumineux
+	float masque = smoothstep(1.6, 1.4, lq);
+	float casse = smoothstep(0.0, 0.03, F.x);                       // tout apparaît en 2 images
+	float choc = 1.0 + 2.0 * exp(-F.x * 10.0);
+	return (tr * masque + pt) * casse * choc * vie * (0.6 + 0.6 * kick + 0.3 * bass);
+}
+
+float fissures(float2 p) { return un_impact(p, fissure0) + un_impact(p, fissure1) + un_impact(p, fissure2); }
+
+// la vitre déforme un peu l'image près du cœur
+float2 eclat_un(float2 p, float4 F)
+{
+	float vie = fis_vie(F);
+	if (vie <= 0.0)
+		return float2(0.0, 0.0);
+	float2 q = p - F.zw;
+	float N = fis_n(F);
+	float k = floor((atan2(q.y, q.x) - F.y) / 6.2831853 * N);
+	float kk = k - N * floor(k / N);
+	float pres = exp(-length(q) / (fis_coeur(F) * 4.0));
+	return (h2(float2(kk, F.y)) - 0.5) * 0.012 * pres * vie;
+}
+
+float2 eclat_fissure(float2 p) { return eclat_un(p, fissure0) + eclat_un(p, fissure1) + eclat_un(p, fissure2); }
+
+// la secousse au moment où le verre casse
+float secousse_fissure()
+{
+	float s = 0.0;
+	if (fissure0.x >= 0.0)
+		s += exp(-fissure0.x * 14.0);
+	if (fissure1.x >= 0.0)
+		s += exp(-fissure1.x * 14.0);
+	if (fissure2.x >= 0.0)
+		s += exp(-fissure2.x * 14.0);
+	return s;
+}
+
+// barres de LED (banque d'effets, validées le 04/11) : deux colonnes de 15 rectangles sur les côtés, un vumètre qui
+// s'allume depuis le bas, le haut ou le centre. Impair : une seule LED au centre.
+float led_colonne(float2 p, float xc)
+{
+	if (abs(p.x - xc) > 0.25)
+		return 0.0;
+	float N = 15.0, H = 0.88;
+	float pas = H / N;
+	float acc = 0.0;
+	for (int k = 0; k < 15; k++) {
+		float j = float(k);
+		float yc = (j + 0.5) * pas - H * 0.5;
+		float2 q = abs(float2(p.x - xc, p.y - yc)) - float2(0.0085, pas * 0.36);
+		float d = length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0);  // rectangle aux coins vifs
+		if (d <= 0.25) {
+			float r = led.z < 0.5 ? j : (led.z < 1.5 ? N - 1.0 - j : abs(j - 7.0));
+			float n = led.z < 1.5 ? led.x * N : led.x * 8.0;
+			float e = smoothstep(n + 0.3, n - 0.3, r);
+			float coeur = smoothstep(0.0012, 0.0, d);
+			float dd = max(d, 0.0);
+			acc += coeur * (0.04 + 2.4 * e) + e * (0.28 * exp(-dd * 70.0) + 0.035 * exp(-dd * 16.0));
+		}
+	}
+	return acc;
+}
+
+float leds(float2 p)
+{
+	float x0 = res.x / res.y * 0.5 - 0.07;
+	return (led_bords.x > 0.5 ? led_colonne(p, -x0) : 0.0) + (led_bords.y > 0.5 ? led_colonne(p, x0) : 0.0);
+}
+
+// uv dans le repère de la référence (y vers le haut)
+// fx (sortie) : combien les effets ont ajouté de lumière ici, 0 à 1. Sert à rendre le pixel opaque
+// quand on dessine sur un fond vide ou transparent — sinon l'alpha de la scène (0) efface tout.
+float3 compo(float2 uv, out float fx)
+{
+	uv = float2(frac(uv.x), clamp(uv.y, 0.0, 1.0));       // ce qui sort à droite rentre à gauche
+	float2 t = float2(uv.x, 1.0 - uv.y);
+	// l'éclair éclaire la scène (enveloppe douce : un seul flash par éclair, jamais de scintillement plein écran)
+	float3 s = image.SampleLevel(lin, t, 0.0).rgb * (1.0 - recul) * (1.0 + 1.6 * lueur * w_eclairs);
+	s += couleur.rgb * 0.06 * lueur * w_eclairs;
+	float4 k = couche.SampleLevel(lin, t, 0.0);
+	// voile < 1 : la lumière faible et diffuse de la couche (traînées, halos qui délavent l'image) est coupée,
+	// le trait net reste — le sujet de l'image doit rester reconnaissable
+	if (voile < 1.0) {
+		float seuil = (1.0 - voile) * 0.45;
+		float m = max(k.r, max(k.g, k.b));
+		k.rgb *= smoothstep(seuil, seuil + 0.2, m);
+	}
+	// cendres (canal alpha) : teinte braise fixe, rouge sombre → jaune-blanc
+	float3 cdr = k.a * lerp(float3(0.75, 0.12, 0.02), float3(1.2, 0.75, 0.3), smoothstep(0.25, 1.3, k.a));
+	float3 ajout = 1.0 - exp(-(k.rgb + cdr) * 1.1);                  // lumière ajoutée, sans brûler l'image en blanc plat
+	fx = max(ajout.r, max(ajout.g, ajout.b));
+	return s + (1.0 - s) * ajout;
+}
+
+float4 PSImpact(VertData v_in) : TARGET
+{
+	float a_scene = image.SampleLevel(lin, v_in.uv, 0.0).a;
+	float2 uv0 = float2(v_in.uv.x, 1.0 - v_in.uv.y);
+	float2 uv = uv0;
+	float imp = w_impacts * act;
+	// fissures : la secousse quand le verre casse, et la vitre qui déforme un peu l'image près du cœur
+	if (w_fissures > 0.0) {
+		float sec = secousse_fissure() * w_fissures;
+		uv += (float2(hash(float2(floor(temps * 60.0), 3.0)), hash(float2(floor(temps * 60.0), 4.0))) - 0.5) * 0.03 * sec;
+		uv = 0.5 + (uv - 0.5) * (1.0 - 0.04 * sec);
+		uv = vers_uv(vers_p(uv) + eclat_fissure(vers_p(uv)) * w_fissures);
+	}
+	// impacts : zoom sec (kick), décalage et déchirures (caisse claire)
+	float zoom = 1.0 - 0.08 * kick * imp - 0.3 * dropF * w_impacts;
+	uv = 0.5 + (uv - 0.5) * zoom;
+	uv.x += (hash(float2(snareN, 1.0)) - 0.5) * 0.09 * snare * imp;
+	float nb = 3.0 + floor(hash(float2(snareN, 2.0)) * 9.0);
+	float bande = floor(uv.y * nb);
+	if (hash(float2(bande, snareN)) > 0.55)
+		uv.x += (hash(float2(bande, snareN + 5.0)) - 0.5) * 0.35 * snare * imp;
+	// corruption vivante : lignes tordues par la basse, bandes de bruit analogique
+	float cor = w_corruption * (0.25 + 0.75 * act);
+	uv.x += sin(uv.y * 38.0 + temps * 4.0) * 0.005 * bass * cor;
+	float ligne = floor(uv.y * 70.0);
+	float hb = hash(float2(ligne, floor(temps * 12.0)));
+	float bruitBande = step(1.0 - 0.14 * cor * (0.4 + kick), hb);
+	uv.x += bruitBande * (hash(float2(ligne, floor(temps * 12.0))) - 0.5) * 0.12;
+	// frange de couleur rouge sang / cyan, pas d'arc-en-ciel
+	float2 dir = (uv - 0.5) * (0.004 + 0.02 * kick) * cor + float2(0.006 * snare * imp, 0.0);
+	float a_fx = 0.0;                                // lumière apportée par les effets, pour l'alpha de sortie
+	float3 base = compo(uv, a_fx);
+	float3 c = base;
+	if (cor + imp > 0.0) {
+		float fx_dec;
+		float3 dec = compo(uv + dir, fx_dec);
+		a_fx = max(a_fx, fx_dec);
+		c = base + max(dec - base, 0.0) * float3(1.2, 0.12, 0.08) + max(base - dec, 0.0) * float3(0.0, 0.05, 0.08);
+	}
+	// bruit, grain, lignes de balayage : seulement avec la corruption, et allégés quand ça envoie (flux compressés)
+	if (cor > 0.0) {
+		float2 px = uv0 * float2(1920.0, 1080.0);
+		float leger = smoothstep(0.35, 0.75, act);
+		c += bruitBande * (hash(px + temps * 60.0) - 0.3) * lerp(0.5, 0.1, leger) * cor;
+		c += (hash(uv0 * res + frac(temps) * 91.0) - 0.5) * lerp(0.07 * cor, 0.015 * cor, leger);
+		c *= 1.0 - lerp(0.22, 0.12, leger) * cor * step(0.5, frac(px.y / 4.0));
+	}
+	// les formes nettes, par-dessus, dans le repère non déformé : fissures, rayons, puis les éclairs sur tout le reste
+	float2 pn = vers_p(uv0);
+	if (w_fissures > 0.0) {
+		float3 Lf = teinte(fissures(pn) * 1.3) * w_fissures * (1.0 - creux);
+		float3 af = 1.0 - exp(-Lf * 1.2);
+		a_fx = max(a_fx, max(af.r, max(af.g, af.b)));
+		c = c + (1.0 - c) * af;
+	}
+	if (w_rayons > 0.0) {
+		float3 Lr = teinte(rayons(pn)) * w_rayons * (1.0 - creux);
+		float3 ar = 1.0 - exp(-Lr * 1.1);
+		a_fx = max(a_fx, max(ar.r, max(ar.g, ar.b)));
+		c = c + (1.0 - c) * ar;
+	}
+	if (w_led > 0.0) {
+		float vl = leds(pn);
+		// couleur fixe : elle reste franche dans la LED, à peine éclaircie au cœur
+		float3 tl = led_coul.a > 0.5 ? min(vl, 1.6) * lerp(led_coul.rgb, float3(1.0, 1.0, 1.0), 0.18 * smoothstep(0.8, 2.4, vl)) : teinte(vl);
+		float3 Ll = tl * w_led * (1.0 - 0.6 * creux);
+		float3 al = 1.0 - exp(-Ll * 1.1);
+		a_fx = max(a_fx, max(al.r, max(al.g, al.b)));
+		c = c + (1.0 - c) * al;
+	}
+	if (w_eclairs > 0.0) {
+		float le = un_eclair(pn, eclair0, trajet0) + un_eclair(pn, eclair1, trajet1) + un_eclair(pn, eclair2, trajet2)
+			   + un_eclair(pn, eclair3, trajet3);
+		float3 L = teinte(le) * w_eclairs * (1.0 - creux);
+		float3 ae = 1.0 - exp(-L * 1.2);
+		a_fx = max(a_fx, max(ae.r, max(ae.g, ae.b)));
+		c = c + (1.0 - c) * ae;
+	}
+	c = lerp(c, 1.0 - c, inversion);
+	c = lerp(c, float3(1.0, 1.0, 1.0), strobe);
+	// On garde l'alpha de la scène, SAUF là où un effet a dessiné : sinon, sur un fond vide ou transparent
+	// (alpha 0), tout ce qu'on vient de calculer sortirait invisible. Le max préserve la transparence
+	// partout ailleurs, donc Fracas reste utilisable par-dessus un PNG ou un overlay.
+	return float4(saturate(c), max(a_scene, saturate(a_fx)));
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSImpact(v_in);
+	}
+}

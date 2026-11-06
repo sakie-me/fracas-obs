@@ -1,0 +1,333 @@
+// fracas-obs — passe 1, la couche : formes réactives au son + réinjection de l'image précédente (brûlure, datamosh).
+// Porté de reference/shaders/couche.frag. Rendu dans une texture flottante, relue à l'image suivante (prev).
+// L'onde arrive déjà lissée (filtre-effets.c) : ligne du haut pour le fil, ligne du bas pour le cercle.
+uniform float4x4 ViewProj;
+uniform texture2d onde;          // 512 x 2, R32F
+uniform texture2d prev;          // la couche de l'image précédente
+uniform float2 res;
+uniform float bass;
+uniform float act;
+uniform float kick;
+uniform float snare;
+uniform float kickN;
+uniform float snareN;
+uniform float dropN;
+uniform float dropF;
+uniform float creux;
+uniform float reac;
+uniform float rot;               // rotation du cercle, accumulée image par image
+uniform float mosh;              // datamosh : 1 sur un gros impact, retombe
+uniform float w_fil;
+uniform float w_cercle;
+uniform float w_brulure;
+uniform float w_datamosh;
+uniform float4 couleur;          // teinte des formes (le rouge des drops déjà mêlé)
+uniform float temps;
+uniform float w_cendres;
+uniform float nervosite;         // 0 house … 10 J-core : le fil devient plus sec
+uniform float dechirure;         // fil : 1 = déchiré sur les coups (Summoning), 0 = intact
+uniform float w_cable;
+uniform float w_scanner;
+uniform float palier;            // le drop relance et TIENT : 1 au drop, tient tant que ça envoie
+uniform float4 cable_etat;       // câble : torsion (rad), tension 0..1
+uniform float4 claque0;          // câble : claquement de caisse claire : âge (s, < 0 = aucun), sens
+uniform float4 claque1;
+uniform texture2d scan;          // scanner : 258 x 48, R32F, une ligne par image (0 = maintenant) : 256 points de l'onde, amplitude, âge
+uniform float4 scan_bords;       // scanner : bords actifs (gauche, droite, haut, bas)
+uniform float2 vent_dep;         // vent des cendres : déplacement cumulé (écran) et direction actuelle
+uniform float2 vent;
+uniform float rafale;            // 0..1 : force de la rafale en cours
+uniform float feu;               // 0..1 : le feu prend (peu de braises au début, puis de plus en plus)
+
+sampler_state lin {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in)
+{
+	VertData vert_out;
+	vert_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+	vert_out.uv  = v_in.uv;
+	return vert_out;
+}
+
+float hash(float2 p)
+{
+	p = frac(p * float2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return frac(p.x * p.y);
+}
+
+float onde_fil(float u)    { return onde.SampleLevel(lin, float2(clamp(u, 0.0, 1.0), 0.25), 0.0).r; }
+float onde_cercle(float u) { return onde.SampleLevel(lin, float2(clamp(u, 0.0, 1.0), 0.75), 0.0).r; }
+
+float sdSeg(float2 p, float2 a, float2 b)
+{
+	float2 pa = p - a, ba = b - a;
+	float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+	return length(pa - ba * h);
+}
+
+float3 teinte(float v)
+{
+	return v * lerp(couleur.rgb * 1.3, float3(1.0, 0.94, 0.86) * 1.2, smoothstep(0.5, 1.6, v));
+}
+
+// 0 — le fil : oscilloscope déchiré
+float oscillo(float2 p, float asp)
+{
+	float x = p.x / asp + 0.5;
+	// nervosité : le coup retombe plus vite (sec), au lieu de traîner
+	float kf = pow(kick, 1.0 + 1.2 * nervosite / 10.0);
+	float amp = (0.005 + 0.34 * reac + 0.14 * kf * reac + 0.18 * dropF) * (1.0 - creux);
+	float ep = 0.0016 + 0.004 * reac + 0.01 * kf * reac;
+	float lim = 0.5 - 0.075 * kf * smoothstep(0.6, 0.9, act) * (1.0 - creux);
+	float bout = smoothstep(lim, lim - 0.004, abs(x - 0.5));
+	float segW = lerp(0.3, 0.035, act);
+	float sid = floor(x / segW);
+	float hs = hash(float2(sid, kickN));
+	float dy = (hs - 0.5) * 0.55 * kf * reac * step(0.35, act) * (1.0 - creux);
+	float trou = step(1.0 - 0.4 * act * max(kf, snare), hash(float2(sid, snareN + 3.0)));
+	if (dechirure < 1.0) {                                        // « oscillo PAS déchiré »
+		dy *= dechirure;
+		trou *= step(0.5, dechirure) * dechirure;
+	}
+	float acc = 0.0;
+	for (int k = 0; k < 4; k++) {
+		float fk = float(k);
+		if (fk > reac * 3.2)
+			break;
+		float xx = x + fk * 0.011 * act;
+		float o = onde_fil(xx);
+		float y = o * amp * (1.0 - 0.18 * fk) + dy + (fk - 1.5) * 0.035 * reac * kf;
+		float pente = (onde_fil(xx + 1.0 / 512.0) - o) * amp * 512.0 / asp;
+		float d = abs(p.y - y) / sqrt(1.0 + pente * pente);
+		acc += (smoothstep(ep, 0.0, d) + 0.3 * exp(-d * (70.0 - 45.0 * act))) * (1.0 - 0.22 * fk);
+	}
+	return acc * (1.0 - trou) * bout;
+}
+
+// 1 — le cercle hurlant : la forme d'onde enroulée, qui se rompt sur les coups
+float cercle(float2 p)
+{
+	float r = length(p);
+	float a = atan2(p.y, p.x) + rot;
+	float u = frac(a / 6.2831853);
+	float us = abs(u * 2.0 - 1.0);
+	float r0 = (0.2 + 0.06 * bass * reac + 0.14 * dropF + 0.05 * kick * reac) * (1.0 - 0.92 * creux);
+	float amp = (0.004 + 0.2 * reac + 0.09 * kick * reac) * (1.0 - creux);
+	float w = onde_cercle(us);
+	float pic = sign(w) * pow(abs(w), 0.6);
+	float seg = floor(u * lerp(4.0, 20.0, act));
+	float hs = hash(float2(seg, kickN));
+	float rupture = step(1.0 - 0.55 * act * max(kick, dropF), hs);
+	float rr = r0 + pic * amp + rupture * (hs - 0.5) * 0.18;
+	float d = abs(r - rr);
+	float ep = 0.0018 + 0.006 * act;
+	float c = smoothstep(ep, 0.0, d) + 0.3 * exp(-d * 50.0);
+	float u2 = frac(us + 0.5);
+	float rr2 = r0 * 0.55 - onde_cercle(u2) * amp * 0.5;
+	float d2 = abs(r - rr2);
+	c += (smoothstep(ep * 0.7, 0.0, d2) + 0.15 * exp(-d2 * 60.0)) * smoothstep(0.25, 0.45, act);
+	return c * (1.0 - 0.8 * rupture * step(0.5, hash(float2(seg, 7.0 + snareN))));
+}
+
+// 2 — cendres : braises minuscules qui dérivent au vent, étirées en petits traits par leur vitesse, et quelques
+// grosses taches floues au premier plan. Valeur renvoyée = chaleur ; la teinte braise est posée à la composition.
+float cendres(float2 p)
+{
+	float acc = 0.0;
+	for (int L = 0; L < 2; L++) {
+		float fl = float(L);
+		float sc = 9.0 + fl * 7.0;
+		float2 g = (p - vent_dep * (1.0 - 0.3 * fl)) * sc;            // le plan lointain bouge moins
+		g += 0.25 * float2(sin(g.y * 0.5 + temps * 0.7 + fl), cos(g.x * 0.4 - temps * 0.5));   // tourbillons
+		float2 id = floor(g);
+		float2 f = frac(g) - 0.5;
+		float h = hash(id + fl * 31.7);
+		if (h <= 0.012 + (0.06 + 0.13 * act) * feu) {
+			float2 pos = (float2(hash(id + 3.1 + fl), hash(id + 5.7 + fl)) - 0.5) * 0.6;
+			float an = (hash(id + 8.3) - 0.5) * 2.4;                  // chaque braise part un peu de son côté
+			float2 dir = float2(cos(an) * vent.x - sin(an) * vent.y, sin(an) * vent.x + cos(an) * vent.y);
+			float hl = hash(id + 2.2);
+			float lg = (0.008 + 0.07 * hl * hl * hl) * (1.0 + 0.5 * act + 2.5 * rafale);
+			float d = sdSeg(f, pos - dir * lg, pos + dir * lg) / sc;
+			float vie = 0.5 + 0.5 * sin(temps * (1.5 + 4.0 * h) + h * 60.0);    // elles s'allument et s'éteignent
+			float flamb = kick * reac * step(0.5, hash(id + floor(kickN) * 0.37 + fl));
+			float chaleur = (0.5 + 0.8 * vie) * (1.0 - 0.3 * fl) + 1.2 * flamb;
+			acc += (smoothstep(0.0011, 0.0, d) + 0.25 * exp(-d * 900.0)) * chaleur;
+		}
+	}
+	float sc2 = 2.6;                                                    // taches floues au premier plan
+	float2 g2 = (p - vent_dep * 1.4) * sc2;
+	float2 id2 = floor(g2);
+	float2 f2 = frac(g2) - 0.5;
+	float h2 = hash(id2 + 77.0);
+	if (h2 < (0.12 + 0.1 * act) * (0.15 + 0.85 * feu)) {
+		float2 pos2 = (float2(hash(id2 + 4.0), hash(id2 + 9.0)) - 0.5) * 0.5;
+		float d2 = length(f2 - pos2) / sc2;
+		float r = 0.012 + 0.02 * hash(id2 + 6.0);
+		acc += smoothstep(r, r * 0.55, d2) * (0.12 + 0.1 * sin(temps * (1.0 + h2 * 3.0) + h2 * 30.0));
+	}
+	return acc;
+}
+
+// la couleur des carry : la teinte habituelle, plus saturée tant que le palier du drop tient
+float3 teinte_carry(float v)
+{
+	return lerp(teinte(v), couleur.rgb * v * 1.5, 0.45 * palier);
+}
+
+// le câble reese (banque d'effets, validé le 04/11) : l'oscillo épaissi en 3-4 brins tressés. La basse le TORD, le kick
+// le TEND d'un coup sec, la caisse claire le fait CLAQUER (une onde qui court le long du câble).
+float claque(float x, float4 C)
+{
+	if (C.x < 0.0 || C.x > 0.9)
+		return 0.0;
+	float xs = C.y > 0.5 ? C.x * 1.5 - 0.1 : 1.1 - C.x * 1.5;
+	float u = (x - xs) / 0.05;
+	return 0.075 * exp(-u * u) * sin(u * 3.0) * (1.0 - C.x / 0.9);
+}
+
+float cable(float2 p, float asp)
+{
+	float x = p.x / asp + 0.5;
+	float bout = smoothstep(0.5, 0.47, abs(x - 0.5));
+	if (bout <= 0.0)
+		return 0.0;
+	float ten = cable_etat.y;
+	float ab = (0.03 + 0.06 * reac) * (1.0 - 0.6 * ten);
+	float o0 = (onde_fil(x - 0.006) + onde_fil(x) + onde_fil(x + 0.006)) / 3.0;  // l'axe du câble, adouci : pas de poils
+	float o1 = (onde_fil(x - 0.004) + onde_fil(x + 0.002) + onde_fil(x + 0.008)) / 3.0;
+	float yb = o0 * ab + claque(x, claque0) + claque(x, claque1);
+	float pb = (o1 - o0) * ab / 0.002 / asp;
+	float R = (0.016 + 0.03 * reac + 0.012 * bass) * (1.0 - 0.7 * ten) * (1.0 + 0.4 * palier) * (1.0 - 0.6 * creux);
+	float fq = lerp(8.0, 15.0, act) * 6.2831853;                    // nombre de tours sur la largeur de l'écran
+	float nb = 3.0 + step(0.5, act);                                 // 3 brins, 4 quand ça envoie
+	float acc = 0.0;
+	for (int k = 0; k < 4; k++) {
+		float fk = float(k);
+		if (fk >= nb)
+			break;
+		float ph = cable_etat.x + x * fq + fk * 6.2831853 / nb;
+		float y = yb + R * sin(ph);
+		float pente = R * cos(ph) * fq / asp + pb;
+		float d = abs(p.y - y) / sqrt(1.0 + pente * pente);
+		float prof = 0.5 + 0.5 * cos(ph);                              // le brin de devant brille, celui de derrière s'efface
+		float ep = (0.0012 + 0.0012 * reac + 0.002 * ten) * lerp(0.6, 1.0, prof);
+		acc += (smoothstep(ep, 0.0, d) * 1.3 + 0.22 * exp(-d * (90.0 - 40.0 * act))) * lerp(0.3, 1.0, prof);
+	}
+	return acc * bout * (1.0 + 0.6 * ten) * (1.0 - 0.7 * creux);
+}
+
+// le scanner (banque d'effets, 04/11) : un oscillo FIXE collé à un bord, seul ou en face à face ; ses échos dérivent
+// doucement vers l'intérieur en s'éteignant.
+float scanner_bord(float2 p, float asp, float bord)
+{
+	// u : le long du bord (0..1) ; e : distance au bord vers l'intérieur (hauteur d'écran = 1) ; L : longueur du bord
+	float u = p.y + 0.5, e = p.x + asp * 0.5, L = 1.0, sens = 1.0;
+	if (bord > 2.5) {            // bas
+		u = p.x / asp + 0.5;
+		e = p.y + 0.5;
+		L = asp;
+	} else if (bord > 1.5) {     // haut
+		u = p.x / asp + 0.5;
+		e = 0.5 - p.y;
+		L = asp;
+		sens = -1.0;
+	} else if (bord > 0.5) {     // droite : l'onde en miroir, les deux se font face
+		e = asp * 0.5 - p.x;
+		sens = -1.0;
+	}
+	if (e > 0.6)
+		return 0.0;
+	u = clamp(u, 0.0, 1.0);
+	float bout = smoothstep(0.0, 0.04, u) * smoothstep(1.0, 0.96, u);
+	float acc = 0.0;
+	for (int jj = 0; jj < 12; jj++) {
+		float v = (float(jj) * 4.0 + 0.5) / 48.0;
+		float amp = scan.SampleLevel(lin, float2(256.5 / 258.0, v), 0.0).r;
+		if (amp > 0.0) {
+			float age = scan.SampleLevel(lin, float2(257.5 / 258.0, v), 0.0).r;
+			float vie = exp(-age * 4.0) * (jj == 0 ? 1.6 : 0.6);
+			float w = scan.SampleLevel(lin, float2((u * 255.0 + 0.5) / 258.0, v), 0.0).r * sens;
+			float w2 = scan.SampleLevel(lin, float2((min(u * 255.0 + 1.0, 255.0) + 0.5) / 258.0, v), 0.0).r * sens;
+			float pente = (w2 - w) * amp * 255.0 / L;
+			float pos = 0.04 + age * (0.12 + 0.25 * palier) + w * amp;  // l'écho dérive vers l'intérieur
+			float d = abs(e - pos) / sqrt(1.0 + pente * pente);
+			float ep = 0.0012 + 0.0012 * reac;
+			acc += (smoothstep(ep, 0.0, d) * 1.3 + 0.22 * exp(-d * 80.0)) * vie;
+		}
+	}
+	return acc * bout;
+}
+
+float scanner(float2 p, float asp)
+{
+	float acc = 0.0;
+	if (scan_bords.x > 0.5)
+		acc += scanner_bord(p, asp, 0.0);
+	if (scan_bords.y > 0.5)
+		acc += scanner_bord(p, asp, 1.0);
+	if (scan_bords.z > 0.5)
+		acc += scanner_bord(p, asp, 2.0);
+	if (scan_bords.w > 0.5)
+		acc += scanner_bord(p, asp, 3.0);
+	return acc * (1.0 - 0.7 * creux);
+}
+
+float4 PSCouche(VertData v_in) : TARGET
+{
+	float asp = res.x / res.y;
+	float2 uv = float2(v_in.uv.x, 1.0 - v_in.uv.y);          // repère de la référence : y vers le haut
+	float2 p = (uv - 0.5) * float2(asp, 1.0);
+	float3 col = float3(0.0, 0.0, 0.0);
+	if (w_fil > 0.0)
+		col += teinte(oscillo(p, asp)) * w_fil;
+	if (w_cercle > 0.0)
+		col += teinte(cercle(p)) * w_cercle;
+	if (w_cable > 0.0)
+		col += teinte_carry(cable(p, asp)) * w_cable;
+	if (w_scanner > 0.0)
+		col += teinte_carry(scanner(p, asp)) * w_scanner;
+	float vie = 1.0 - creux;
+	// les cendres vont dans le canal alpha : la brûlure ne les réinjecte pas (sinon traînées « hyperespace »)
+	float cdr = w_cendres > 0.0 ? cendres(p) * w_cendres * vie : 0.0;
+
+	// brûlure : l'image précédente réinjectée, aspirée vers le centre, qui vire au rouge
+	// datamosh : sur les gros impacts, l'image précédente coule par blocs
+	float2 fuv = uv - 0.5;
+	float br = w_brulure;
+	float z = 1.0 - (0.003 + 0.035 * act * br) * (1.0 + 1.5 * kick);
+	float sens = (dropN - 2.0 * floor(dropN / 2.0)) * 2.0 - 1.0;
+	float ang = (0.002 + 0.012 * bass) * br * sens;
+	float ca = cos(ang), sa = sin(ang);
+	fuv = float2(ca * fuv.x + sa * fuv.y, -sa * fuv.x + ca * fuv.y) * z + 0.5;
+	if (mosh * w_datamosh > 0.0) {
+		float2 blk = floor(uv * float2(48.0, 27.0));
+		float2 dir = float2(hash(blk + floor(kickN)), hash(blk + 7.0 + floor(kickN))) - 0.5;
+		fuv += dir * 0.06 * mosh * w_datamosh * step(0.45, hash(blk + snareN));
+	}
+	float3 pr = prev.SampleLevel(lin, float2(fuv.x, 1.0 - fuv.y), 0.0).rgb;
+	float decay = lerp(0.45, 0.78, act * br) + 0.03 * mosh * w_datamosh;
+	pr *= decay * (1.0 - 0.5 * creux);
+	pr = lerp(pr, pr * float3(1.05, 0.55, 0.45), 0.12 * br);
+	col = max(col, pr);
+	return float4(col, cdr);
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSCouche(v_in);
+	}
+}
