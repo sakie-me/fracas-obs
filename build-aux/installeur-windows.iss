@@ -9,7 +9,7 @@
 #define MonNom        "Fracas"
 ; La version et le dossier peuvent venir de la ligne de commande (/DMaVersion=… /DRundir=…) : c'est ce que fait GitHub
 #ifndef MaVersion
-  #define MaVersion   "0.0.1"
+  #define MaVersion   "0.0.2"
 #endif
 #define MonAuteur     "FLRNCE"
 #define MonSite       "https://flrnce.me/"
@@ -34,22 +34,29 @@ DisableProgramGroupPage=yes
 ; Écriture dans ProgramData : droits administrateur demandés
 PrivilegesRequired=admin
 OutputDir=..\dist
-OutputBaseFilename=fracas-{#MaVersion}-windows-x64-installeur
+OutputBaseFilename=fracas-obs-{#MaVersion}-windows-x64-installer
 Compression=lzma2/max
 SolidCompression=yes
-WizardStyle=modern
+; Thème sombre aux couleurs de Fracas (Inno Setup 6.6 ou plus). Images : installeur\
+WizardStyle=modern dark
+; Inno Setup saute l'accueil par défaut : on le veut, il porte l'avertissement sur les flashs
+DisableWelcomePage=no
+WizardImageFile=installeur\wizard-image.png
+WizardSmallImageFile=installeur\wizard-small.png
+SetupIconFile=installeur\fracas.ico
+UninstallDisplayIcon={app}\fracas.ico
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-LicenseFile=..\LICENSE
+; Page de licence obligatoire : résumé en clair puis texte complet de la GPL
+LicenseFile=installeur\license-installer.txt
 UninstallDisplayName={#MonNom} {#MaVersion}
 
+; Installeur entièrement en anglais (décision du 10/11/2026)
 [Languages]
-Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-fr.WelcomeLabel2=Ceci va installer [name/ver], un plugin d'effets visuels réactifs au son pour OBS Studio.%n%nFerme OBS avant de continuer : le plugin ne peut pas être remplacé pendant qu'il tourne.%n%nAttention aux flashs : certains effets clignotent et bougent vite. Si tu diffuses à un public, pense aux personnes sujettes à l'épilepsie photosensible.
-en.WelcomeLabel2=This will install [name/ver], an audio-reactive visual effects plugin for OBS Studio.%n%nClose OBS before continuing: the plugin cannot be replaced while it is running.%n%nFlash warning: some effects flash and move fast. If you stream to an audience, keep people with photosensitive epilepsy in mind.
+WelcomeLabel2=This will install [name/ver], an audio-reactive visual effects plugin for OBS Studio.%n%nClose OBS before continuing: the plugin cannot be replaced while it is running.%n%nFlash warning: some effects flash and move fast. If you stream to an audience, keep people with photosensitive epilepsy in mind.
 
 [Files]
 Source: "{#Rundir}\fracas-obs.dll";        DestDir: "{app}\bin\64bit"; Flags: ignoreversion
@@ -58,6 +65,7 @@ Source: "{#Rundir}\fracas-obs\locale\*";   DestDir: "{app}\data\locale"; Flags: 
 Source: "..\README.md";                    DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.fr.md";                 DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE";                      DestDir: "{app}"; Flags: ignoreversion
+Source: "installeur\fracas.ico";           DestDir: "{app}"; Flags: ignoreversion
 
 ; Le .pdb (symboles de débogage) n'est volontairement pas livré : 668 Ko inutiles
 ; à l'utilisateur. Le garder de côté pour analyser un éventuel rapport de plantage.
@@ -80,14 +88,9 @@ begin
   Result := True;
   if ObsEnCours() then
   begin
-    if ActiveLanguage() = 'fr' then
-      MsgBox('OBS Studio est en cours d''exécution.' + #13#10 + #13#10 +
-             'Ferme-le puis relance cette installation : le plugin ne peut pas être ' +
-             'installé pendant qu''OBS tourne.', mbError, MB_OK)
-    else
-      MsgBox('OBS Studio is running.' + #13#10 + #13#10 +
-             'Close it and run this installer again: the plugin cannot be installed ' +
-             'while OBS is running.', mbError, MB_OK);
+    MsgBox('OBS Studio is running.' + #13#10 + #13#10 +
+           'Close it and run this installer again: the plugin cannot be installed ' +
+           'while OBS is running.', mbError, MB_OK);
     Result := False;
   end;
 end;

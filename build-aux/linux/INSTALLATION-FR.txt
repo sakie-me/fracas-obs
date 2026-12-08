@@ -1,0 +1,71 @@
+FRACAS - INSTALLATION SOUS LINUX
+================================
+
+Fracas est un plugin gratuit d'effets visuels réactifs au son pour
+OBS Studio. Cette archive marche sur la plupart des distributions Linux
+(Ubuntu, Debian, Fedora, Arch, CachyOS, Manjaro, openSUSE...), tant
+qu'OBS est installé de façon classique : par ta distribution ou par le
+paquet officiel d'OBS.
+
+Ce qu'il te faut
+----------------
+- OBS Studio 32 ou plus récent.
+- Une distribution récente (2024 ou après).
+- OBS installé en Flatpak (depuis Flathub) n'est PAS pris en charge :
+  il ne verra pas le plugin.
+
+Installer
+---------
+1. Ferme OBS.
+2. Décompresse cette archive. Tu obtiens un dossier "fracas-obs".
+3. Copie le dossier "fracas-obs" dans ce dossier :
+
+       ~/.config/obs-studio/plugins/
+
+   "~" est ton dossier personnel. ".config" est caché : dans ton
+   gestionnaire de fichiers, Ctrl+H affiche les dossiers cachés. Si
+   "plugins" n'existe pas encore, crée-le.
+
+   Ou, dans un terminal, depuis le dossier où tu as décompressé
+   l'archive :
+
+       mkdir -p ~/.config/obs-studio/plugins
+       cp -r fracas-obs ~/.config/obs-studio/plugins/
+
+4. Lance OBS.
+
+Le dossier doit se retrouver comme ça :
+
+    ~/.config/obs-studio/plugins/fracas-obs/bin/64bit/fracas-obs.so
+    ~/.config/obs-studio/plugins/fracas-obs/data/...
+
+L'utiliser
+----------
+1. Clic droit sur ta scène ou ta source, puis "Filtres".
+2. Ajoute le filtre d'effet "Fracas".
+3. Dans "Source audio", choisis le son auquel les effets réagissent.
+4. Choisis un préréglage pour ton style, puis règle ce que tu veux.
+
+Attention aux flashs : certains effets clignotent et bougent vite. Si
+tu diffuses à un public, pense aux personnes sujettes à l'épilepsie
+photosensible.
+
+Mettre à jour
+-------------
+Ferme OBS, supprime l'ancien dossier "fracas-obs", copie le nouveau.
+
+Désinstaller
+------------
+Ferme OBS, puis supprime ce dossier :
+
+    ~/.config/obs-studio/plugins/fracas-obs
+
+Tes scènes ne bougent pas ; le filtre Fracas cesse simplement de marcher.
+
+Licence
+-------
+Fracas est gratuit et libre, sous licence GNU GPL, version 2 ou
+ultérieure (fichier LICENSE). Seul le texte officiel de la GPL fait
+foi. Fracas est fourni tel quel, sans aucune garantie.
+
+Fracas (c) 2026 FLRNCE - https://flrnce.me/

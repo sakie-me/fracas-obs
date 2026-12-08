@@ -4,7 +4,7 @@
 
 Audio-reactive visuals for OBS, made for DJ sets. You put a filter on your scene, you pick your audio source, and the effects hit with the music. It runs live, inside OBS.
 
-**[⬇ Download Fracas](https://github.com/flrnce-me/fracas-obs/releases/latest)**: free, for Windows and Linux.
+**[⬇ Download Fracas](https://github.com/flrnce-me/fracas-obs/releases/latest)**: free, for Windows, macOS and Linux.
 
 <p>
   <img src="docs/captures/fil-fissures.jpg" alt="The wire and cracks over a burning forest" width="100%">
@@ -51,14 +51,16 @@ Grab the download for your system on [the Releases page](https://github.com/flrn
 
 - **Windows**: close OBS, then run `fracas-obs-…-windows-x64-installer.exe`. It puts everything in the right place and uninstalls from "Installed apps".
     Windows shows "Windows protected your PC"? That's expected, it isn't signed (a certificate is expensive, and Fracas is free). Click "More info", then "Run anyway". If you want to check your download, its SHA-256 hash is written on the release page.
+- **macOS** (Apple Silicon and Intel): close OBS, then open `fracas-obs-…-macos-universal.pkg`. You need **OBS 33 or newer**: on macOS 27, OBS 32 crashes on its own, with or without Fracas.
+    macOS says Apple can't check it for malware? That's expected too, it isn't signed. Click "Done", then go to System Settings > Privacy & Security, scroll down and click "Open Anyway".
 - **Ubuntu, Debian, Mint**: install the `.deb` package.
-- **Other Linux, Arch included**: no package yet, build it yourself (see below), then copy `fracas-obs` to `~/.config/obs-studio/plugins/`.
+- **Any other Linux** (Arch, CachyOS, Fedora, openSUSE...): take the `linux-x86_64.tar.gz` archive and copy the `fracas-obs` folder inside it to `~/.config/obs-studio/plugins/`. Step-by-step instructions are in the archive, in English and French. You need OBS 32 or newer.
 
-macOS and Flatpak aren't supported in this version.
+Flatpak OBS (from Flathub) isn't supported in this version: it can't see the plugin.
 
 Then restart OBS.
 
-Fracas is tested with OBS 33 on Windows and CachyOS. Older OBS versions and the `.deb` package haven't been tested yet: if something breaks, tell me in the Issues.
+Fracas is tested with OBS 33 on Windows, CachyOS and an M1 MacBook. Older OBS versions haven't been tested yet: if something breaks, tell me in the Issues.
 
 ## How to use it
 
@@ -88,7 +90,7 @@ There's also a **drop now** hotkey in Settings > Hotkeys, listed under the sourc
 - **Quiet audio is fine**: if your source comes in low, the analysis brings it back up on its own. This only affects what the effects hear, not what goes out on your stream.
 - **Flashes**: lightning and rays together never fire more than three times per second.
 - **Linux, NVIDIA card, Wayland**: if OBS closes when you open a fullscreen projector, that's not Fracas, it's a known driver issue. Start OBS with `__NV_DISABLE_EXPLICIT_SYNC=1 obs`.
-- **Performance**: around 1 ms per frame with every effect on, measured at 60 fps on an RTX 3060. Your numbers will vary.
+- **Performance**: around 1 ms per frame with every effect on, measured at 60 fps on an RTX 3060. On an M1 MacBook it runs fine in 1080p at 60 fps. Your numbers will vary: if frames start dropping, turn off an effect or two.
 
 ## What this version doesn't do
 
@@ -103,7 +105,7 @@ cmake --preset ubuntu-x86_64
 cmake --build --preset ubuntu-x86_64
 ```
 
-The preset is called `ubuntu`, but it works on CachyOS too. The plugin ends up in `build_x86_64/rundir/RelWithDebInfo/`. On Windows, use the `windows-x64` preset with Visual Studio 2022.
+The preset is called `ubuntu`, but it works on CachyOS too. The plugin ends up in `build_x86_64/rundir/RelWithDebInfo/`. On Windows, use the `windows-x64` preset with Visual Studio 2022. On macOS, use the `macos` preset with Xcode.
 
 ## License
 

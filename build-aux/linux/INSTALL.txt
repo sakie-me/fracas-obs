@@ -1,0 +1,67 @@
+FRACAS - HOW TO INSTALL ON LINUX
+================================
+
+Fracas is a free, audio-reactive visual effects plugin for OBS Studio.
+This archive works on most Linux distributions (Ubuntu, Debian, Fedora,
+Arch, CachyOS, Manjaro, openSUSE...), as long as OBS is installed the
+usual way, from your distribution or from the official OBS package.
+
+What you need
+-------------
+- OBS Studio 32 or newer.
+- A recent distribution (2024 or later).
+- OBS installed as a Flatpak (from Flathub) is NOT supported: it won't
+  see the plugin.
+
+Install
+-------
+1. Close OBS.
+2. Extract this archive. You get a folder named "fracas-obs".
+3. Copy the "fracas-obs" folder into this folder:
+
+       ~/.config/obs-studio/plugins/
+
+   "~" is your home folder. ".config" is hidden: in your file manager,
+   press Ctrl+H to show hidden folders. If "plugins" doesn't exist yet,
+   create it.
+
+   Or, in a terminal, from the folder where you extracted the archive:
+
+       mkdir -p ~/.config/obs-studio/plugins
+       cp -r fracas-obs ~/.config/obs-studio/plugins/
+
+4. Start OBS.
+
+The folder must end up like this:
+
+    ~/.config/obs-studio/plugins/fracas-obs/bin/64bit/fracas-obs.so
+    ~/.config/obs-studio/plugins/fracas-obs/data/...
+
+Use it
+------
+1. Right-click your scene or source, then "Filters".
+2. Add the "Fracas" effect filter.
+3. In "Audio source", pick the sound the effects should react to.
+4. Pick a preset for your genre, then tweak whatever you want.
+
+Flash warning: some effects flash and move fast. If you stream to an
+audience, keep people with photosensitive epilepsy in mind.
+
+Update
+------
+Close OBS, delete the old "fracas-obs" folder, copy the new one.
+
+Uninstall
+---------
+Close OBS, then delete this folder:
+
+    ~/.config/obs-studio/plugins/fracas-obs
+
+Your scenes stay as they are; the Fracas filter just stops working.
+
+License
+-------
+Fracas is free and open source, under the GNU GPL, version 2 or later.
+See the LICENSE file. Fracas comes as is, without any warranty.
+
+Fracas (c) 2026 FLRNCE - https://flrnce.me/

@@ -1,10 +1,11 @@
-// fracas-obs — passe 2 : composition de la couche sur l'image, impacts (zoom sec, déchirures) et corruption
+// fracas-obs - passe 2 : composition de la couche sur l'image, impacts (zoom sec, déchirures) et corruption
 // (lignes tordues, bandes de bruit, frange rouge/cyan, lignes de balayage). Porté de reference/shaders/impact.frag.
 // Éclairs, rayons, fissures : portés de la banque d'effets (../banque-effets/fx/formes.fx, validés le 31/10), dessinés
 // ici et pas dans la couche : la rémanence les recopierait en traînées floues.
 uniform float4x4 ViewProj;
 uniform texture2d image;         // l'image filtrée (la scène de l'utilisateur)
 uniform texture2d couche;
+uniform texture2d traces;        // forme des éclairs (voir tr_pt)
 uniform float2 res;
 uniform float temps;
 uniform float bass;
@@ -48,6 +49,12 @@ uniform float4 fissure2;
 
 sampler_state lin {
 	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+sampler_state pt {               // lecture exacte d'un point (forme des éclairs)
+	Filter   = Point;
 	AddressU = Clamp;
 	AddressV = Clamp;
 };
@@ -102,31 +109,30 @@ float2 vers_uv(float2 p)  { return p / float2(res.x / res.y, 1.0) + 0.5; }
 
 // éclairs : « il pète, il traverse le ciel en faisant des branches partout, puis il disparaît :
 // rapide, violent ». Un tronc net et brisé, 2 à 4 branches dont une sur deux a une sous-branche, éteint en ~1/3 s.
-float2 point_trait(float2 a, float2 ab, float g, float t, float amp)
+// forme des éclairs : calculée une fois par le plugin à la naissance de chaque éclair (même zigzag qu'avant),
+// rangée dans « traces » : une ligne par éclair, 177 points. Avant, chaque pixel la recalculait (~700 bruits).
+float4 tr_pt(float i, float rang)
 {
-	float L = length(ab);
-	float2 n = float2(-ab.y, ab.x) / L;
-	float dv = (vn(t * 4.0 + g) - 0.5) * 0.36 + (vn(t * 11.0 + g * 2.0) - 0.5) * 0.2
-		 + (vn(t * 29.0 + g * 3.0) - 0.5) * 0.1 + (hash(float2(floor(t * 48.0), g)) - 0.5) * 0.05;
-	return a + ab * t + n * dv * min(L, 0.6) * amp * smoothstep(0.0, 0.12, t);
+	return traces.SampleLevel(pt, float2((i + 0.5) / 177.0, (rang + 0.5) / 4.0), 0.0);
 }
 
-float trait(float2 p, float2 a, float2 ab, float g, float nseg, float amp)
+// distance au trait formé des points debut à debut+n de la ligne rang
+float trait_t(float2 p, float rang, float debut, float n)
 {
 	float dmin = 9.0;
-	float2 q0 = a;
+	float2 q0 = tr_pt(debut, rang).xy;
 	for (int k = 1; k <= 40; k++) {
 		float fk = float(k);
-		if (fk > nseg)
+		if (fk > n)
 			break;
-		float2 q1 = point_trait(a, ab, g, fk / nseg, amp);
+		float2 q1 = tr_pt(debut + fk, rang).xy;
 		dmin = min(dmin, sdSeg(p, q0, q1));
 		q0 = q1;
 	}
 	return dmin;
 }
 
-float un_eclair(float2 p, float4 B, float4 P)
+float un_eclair(float2 p, float4 B, float4 P, float rang)
 {
 	if (B.z <= 0.0 || B.x > 0.36)
 		return 0.0;
@@ -137,22 +143,16 @@ float un_eclair(float2 p, float4 B, float4 P)
 	if (ds > coupe)
 		return 0.0;                                                 // loin de l'éclair : rien à calculer
 	float fondu = smoothstep(coupe, coupe * 0.4, ds);              // le halo s'éteint avant la coupe (pas de bord)
-	float d = trait(p, a, ab, B.y, 40.0, 1.0);                      // le tronc
+	float d = trait_t(p, rang, 0.0, 40.0);                          // le tronc
 	float db = 9.0;                                                 // les branches
-	float nb = 2.0 + floor(hash(float2(B.y, 9.0)) * 3.0);           // 2 à 4 branches
+	float nb = tr_pt(0.0, rang).z;                                  // 2 à 4 branches
 	for (int r = 0; r < 4; r++) {
 		if (float(r) >= nb)
 			break;
-		float g = B.y + 7.3 * float(r + 1);
-		float t0 = 0.1 + 0.75 * hash(float2(g, 0.5));
-		float2 o = point_trait(a, ab, B.y, t0, 1.0);
-		float an = (hash(float2(g, 1.0)) > 0.5 ? 1.0 : -1.0) * (0.35 + 0.6 * hash(float2(g, 2.0)));
-		float2 v = tourne(ab, an) * (0.2 + 0.35 * hash(float2(g, 4.0))) * (1.0 - 0.4 * t0);
-		db = min(db, trait(p, o, v, g, 20.0, 0.8));
-		float t1 = 0.3 + 0.4 * hash(float2(g, 5.0));
-		float2 o2 = point_trait(o, v, g, t1, 0.8);
-		if (hash(float2(g, 6.0)) > 0.5)                             // une branche sur deux a sa sous-branche
-			db = min(db, trait(p, o2, tourne(v, -an * 0.8) * 0.6, g + 3.1, 12.0, 0.7));
+		float base = 41.0 + 34.0 * float(r);
+		db = min(db, trait_t(p, rang, base, 20.0));
+		if (tr_pt(base, rang).z > 0.5)                              // une branche sur deux a sa sous-branche
+			db = min(db, trait_t(p, rang, base + 21.0, 12.0));
 	}
 	// il pète, se rallume deux fois en faiblissant, puis s'éteint
 	float age = B.x;
@@ -166,7 +166,7 @@ float un_eclair(float2 p, float4 B, float4 P)
 }
 
 // rayons (Summoning) : lames de lumière depuis le centre, sur les drops et les kicks quand ça envoie.
-// selon la nervosité — house (0) : larges, diffus, qui dérivent et changent tous les 16 kicks ;
+// selon la nervosité - house (0) : larges, diffus, qui dérivent et changent tous les 16 kicks ;
 // J-core (10) : fins, nets, qui sautent à chaque kick.
 float rayons(float2 p)
 {
@@ -333,7 +333,7 @@ float leds(float2 p)
 
 // uv dans le repère de la référence (y vers le haut)
 // fx (sortie) : combien les effets ont ajouté de lumière ici, 0 à 1. Sert à rendre le pixel opaque
-// quand on dessine sur un fond vide ou transparent — sinon l'alpha de la scène (0) efface tout.
+// quand on dessine sur un fond vide ou transparent - sinon l'alpha de la scène (0) efface tout.
 float3 compo(float2 uv, out float fx)
 {
 	uv = float2(frac(uv.x), clamp(uv.y, 0.0, 1.0));       // ce qui sort à droite rentre à gauche
@@ -343,7 +343,7 @@ float3 compo(float2 uv, out float fx)
 	s += couleur.rgb * 0.06 * lueur * w_eclairs;
 	float4 k = couche.SampleLevel(lin, t, 0.0);
 	// voile < 1 : la lumière faible et diffuse de la couche (traînées, halos qui délavent l'image) est coupée,
-	// le trait net reste — le sujet de l'image doit rester reconnaissable
+	// le trait net reste - le sujet de l'image doit rester reconnaissable
 	if (voile < 1.0) {
 		float seuil = (1.0 - voile) * 0.45;
 		float m = max(k.r, max(k.g, k.b));
@@ -427,8 +427,8 @@ float4 PSImpact(VertData v_in) : TARGET
 		c = c + (1.0 - c) * al;
 	}
 	if (w_eclairs > 0.0) {
-		float le = un_eclair(pn, eclair0, trajet0) + un_eclair(pn, eclair1, trajet1) + un_eclair(pn, eclair2, trajet2)
-			   + un_eclair(pn, eclair3, trajet3);
+		float le = un_eclair(pn, eclair0, trajet0, 0.0) + un_eclair(pn, eclair1, trajet1, 1.0)
+			   + un_eclair(pn, eclair2, trajet2, 2.0) + un_eclair(pn, eclair3, trajet3, 3.0);
 		float3 L = teinte(le) * w_eclairs * (1.0 - creux);
 		float3 ae = 1.0 - exp(-L * 1.2);
 		a_fx = max(a_fx, max(ae.r, max(ae.g, ae.b)));

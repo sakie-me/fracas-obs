@@ -1,4 +1,4 @@
-// fracas-obs — passe 1, la couche : formes réactives au son + réinjection de l'image précédente (brûlure, datamosh).
+// fracas-obs - passe 1, la couche : formes réactives au son + réinjection de l'image précédente (brûlure, datamosh).
 // Porté de reference/shaders/couche.frag. Rendu dans une texture flottante, relue à l'image suivante (prev).
 // L'onde arrive déjà lissée (filtre-effets.c) : ligne du haut pour le fil, ligne du bas pour le cercle.
 uniform float4x4 ViewProj;
@@ -80,7 +80,7 @@ float3 teinte(float v)
 	return v * lerp(couleur.rgb * 1.3, float3(1.0, 0.94, 0.86) * 1.2, smoothstep(0.5, 1.6, v));
 }
 
-// 0 — le fil : oscilloscope déchiré
+// 0 - le fil : oscilloscope déchiré
 float oscillo(float2 p, float asp)
 {
 	float x = p.x / asp + 0.5;
@@ -114,7 +114,7 @@ float oscillo(float2 p, float asp)
 	return acc * (1.0 - trou) * bout;
 }
 
-// 1 — le cercle hurlant : la forme d'onde enroulée, qui se rompt sur les coups
+// 1 - le cercle hurlant : la forme d'onde enroulée, qui se rompt sur les coups
 float cercle(float2 p)
 {
 	float r = length(p);
@@ -139,7 +139,7 @@ float cercle(float2 p)
 	return c * (1.0 - 0.8 * rupture * step(0.5, hash(float2(seg, 7.0 + snareN))));
 }
 
-// 2 — cendres : braises minuscules qui dérivent au vent, étirées en petits traits par leur vitesse, et quelques
+// 2 - cendres : braises minuscules qui dérivent au vent, étirées en petits traits par leur vitesse, et quelques
 // grosses taches floues au premier plan. Valeur renvoyée = chaleur ; la teinte braise est posée à la composition.
 float cendres(float2 p)
 {

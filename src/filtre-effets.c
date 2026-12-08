@@ -103,6 +103,11 @@ static bool a_frequence(int e)
 #define NB_FISSURES 3
 #define FLASH_MIN .34f     // écart minimal entre deux flashs (éclairs et rayons confondus) : 3 par seconde au plus
 #define ECLAIR_LONG_MIN .5f // jamais plus court que la moitié de la hauteur de l'écran
+// forme d'un éclair, calculée une fois à sa naissance (et non plus pour chaque pixel par le shader) :
+// tronc 41 points, puis 4 branches de 21 points suivies de leur sous-branche de 13 points
+#define TRACE_TRONC 41
+#define TRACE_BRANCHE 34
+#define TRACE_N (TRACE_TRONC + 4 * TRACE_BRANCHE)
 struct eclair {
 	float age, graine, force; // force 0 : emplacement libre
 	float ax, ay, bx, by;     // départ et arrivée, repère écran (hauteur 1, y vers le haut)
@@ -111,7 +116,7 @@ struct eclair {
 struct filtre {
 	obs_source_t *context;
 	gs_effect_t *e_couche, *e_impact;
-	gs_texture_t *t_onde;
+	gs_texture_t *t_onde, *t_eclairs;
 	gs_texrender_t *entree, *couches[2], *petit;
 	gs_stagesurf_t *lecture;
 	bool lecture_prete;
@@ -164,6 +169,8 @@ struct filtre {
 	// éclairs
 	struct eclair eclairs[NB_ECLAIRS];
 	float depuis_eclair, lueur;
+	float traces[NB_ECLAIRS][TRACE_N][4]; // une ligne par éclair : x, y, puis un drapeau (nb de branches, sous-branche)
+	bool traces_neuves;
 
 	// rayons : 1 sur chaque kick, retombe vite ; rayons_k, rayons_p : les mêmes, mais seulement sur les coups qui
 	// lancent un rayon (curseur de fréquence)
@@ -755,6 +762,7 @@ static void filtre_detruire(void *data)
 	gs_effect_destroy(f->e_impact);
 	gs_texture_destroy(f->t_onde);
 	gs_texture_destroy(f->t_scan);
+	gs_texture_destroy(f->t_eclairs);
 	gs_texrender_destroy(f->entree);
 	gs_texrender_destroy(f->couches[0]);
 	gs_texrender_destroy(f->couches[1]);
@@ -811,13 +819,14 @@ static void *filtre_creer(obs_data_t *settings, obs_source_t *context)
 	f->e_impact = charge_effet("effets/impact.effect");
 	f->t_onde = gs_texture_create(ANALYSE_ONDE, 2, GS_R32F, 1, NULL, GS_DYNAMIC);
 	f->t_scan = gs_texture_create(SCAN_L, SCAN_H, GS_R32F, 1, NULL, GS_DYNAMIC);
+	f->t_eclairs = gs_texture_create(TRACE_N, NB_ECLAIRS, GS_RGBA32F, 1, NULL, GS_DYNAMIC);
 	f->entree = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 	f->couches[0] = gs_texrender_create(GS_RGBA16F, GS_ZS_NONE); // flottante : la brûlure accumule au-delà de 1
 	f->couches[1] = gs_texrender_create(GS_RGBA16F, GS_ZS_NONE);
 	f->petit = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 	f->lecture = gs_stagesurface_create(PETIT_L, PETIT_H, GS_RGBA);
 	obs_leave_graphics();
-	if (!f->e_couche || !f->e_impact || !f->t_onde || !f->t_scan) {
+	if (!f->e_couche || !f->e_impact || !f->t_onde || !f->t_scan || !f->t_eclairs) {
 		filtre_detruire(f);
 		return NULL;
 	}
@@ -952,6 +961,88 @@ static float aleatoire(struct filtre *f) // 0..1, xorshift
 	return (float)(x >> 8) / 16777216.f;
 }
 
+// --- forme des éclairs : les mêmes formules que le shader (hash, bruit, point_trait), en C ---
+static float fr(float x)
+{
+	return x - floorf(x);
+}
+
+static float hash2(float x, float y)
+{
+	x = fr(x * 123.34f);
+	y = fr(y * 456.21f);
+	float d = x * (x + 45.32f) + y * (y + 45.32f);
+	return fr((x + d) * (y + d));
+}
+
+static float vn1(float x)
+{
+	float i = floorf(x), t = x - i;
+	float a = hash2(i, 3.f), b = hash2(i + 1.f, 3.f);
+	return a + (b - a) * (t * t * (3.f - 2.f * t));
+}
+
+// point à la fraction t du trait a → a+ab, déporté par un bruit en zigzag (nul au départ)
+static void point_trait(float ax, float ay, float abx, float aby, float g, float t, float amp, float *o)
+{
+	float L = sqrtf(abx * abx + aby * aby);
+	float nx = -aby / L, ny = abx / L;
+	float dv = (vn1(t * 4.f + g) - .5f) * .36f + (vn1(t * 11.f + g * 2.f) - .5f) * .2f +
+		   (vn1(t * 29.f + g * 3.f) - .5f) * .1f + (hash2(floorf(t * 48.f), g) - .5f) * .05f;
+	float u = fminf(fmaxf(t / .12f, 0.f), 1.f);
+	float k = dv * fminf(L, .6f) * amp * (u * u * (3.f - 2.f * u));
+	o[0] = ax + abx * t + nx * k;
+	o[1] = ay + aby * t + ny * k;
+}
+
+static void tourne2(float x, float y, float a, float *o)
+{
+	float c = cosf(a), s = sinf(a);
+	o[0] = c * x - s * y;
+	o[1] = s * x + c * y;
+}
+
+// suite de n+1 points du trait a → a+ab, rangée dans T à partir de l'indice 0
+static void trace_trait(float (*T)[4], float ax, float ay, float abx, float aby, float g, int n, float amp)
+{
+	T[0][0] = ax;
+	T[0][1] = ay;
+	for (int i = 1; i <= n; i++)
+		point_trait(ax, ay, abx, aby, g, (float)i / (float)n, amp, T[i]);
+}
+
+static void trace_eclair(struct filtre *f, int k)
+{
+	const struct eclair *e = &f->eclairs[k];
+	float(*T)[4] = f->traces[k];
+	memset(T, 0, sizeof(f->traces[k]));
+	float abx = e->bx - e->ax, aby = e->by - e->ay, g = e->graine;
+	trace_trait(T, e->ax, e->ay, abx, aby, g, TRACE_TRONC - 1, 1.f); // le tronc
+	float nb = 2.f + floorf(hash2(g, 9.f) * 3.f);                     // 2 à 4 branches
+	T[0][2] = nb;
+	for (int r = 0; r < 4 && (float)r < nb; r++) {
+		float (*B)[4] = T + TRACE_TRONC + r * TRACE_BRANCHE;
+		float gr = g + 7.3f * (float)(r + 1);
+		float t0 = .1f + .75f * hash2(gr, .5f);
+		float o[2], v[2], o2[2], v2[2];
+		point_trait(e->ax, e->ay, abx, aby, g, t0, 1.f, o);
+		float an = (hash2(gr, 1.f) > .5f ? 1.f : -1.f) * (.35f + .6f * hash2(gr, 2.f));
+		tourne2(abx, aby, an, v);
+		float lg = (.2f + .35f * hash2(gr, 4.f)) * (1.f - .4f * t0);
+		v[0] *= lg;
+		v[1] *= lg;
+		trace_trait(B, o[0], o[1], v[0], v[1], gr, 20, .8f);
+		float t1 = .3f + .4f * hash2(gr, 5.f);
+		point_trait(o[0], o[1], v[0], v[1], gr, t1, .8f, o2);
+		if (hash2(gr, 6.f) > .5f) { // une branche sur deux a sa sous-branche
+			B[0][2] = 1.f;
+			tourne2(v[0], v[1], -an * .8f, v2);
+			trace_trait(B + 21, o2[0], o2[1], v2[0] * .6f, v2[1] * .6f, gr + 3.1f, 12, .7f);
+		}
+	}
+	f->traces_neuves = true;
+}
+
 // la base à 0-130 px d'un bord, puis vers l'intérieur avec un angle au hasard, en traversant
 // entre 8 et 85 % de l'image, et jamais plus court que la moitié de la hauteur de l'écran (banque d'effets)
 static void lance_eclair(struct filtre *f, float force, float asp)
@@ -995,6 +1086,7 @@ static void lance_eclair(struct filtre *f, float force, float asp)
 	e->age = 0.f;
 	e->graine = aleatoire(f) * 100.f;
 	e->force = force;
+	trace_eclair(f, libre);
 	f->depuis_eclair = 0.f;
 #ifdef FRACAS_TRACES
 	obs_log(LOG_INFO, "éclair force %.2f de (%.2f, %.2f) à (%.2f, %.2f)", force, e->ax, e->ay, e->bx, e->by);
@@ -1148,18 +1240,22 @@ static void filtre_tick(void *data, float secondes)
 				f->lueur += e->force * expf(-e->age * 9.f);
 		}
 		f->lueur = fminf(1.5f, f->lueur);
-		// le curseur de fréquence ne touche que les chances de départ : les 0,7 s d'écart restent la limite
+		// le curseur de fréquence touche les chances de départ ; au-delà de 100 %, il abaisse aussi les seuils
+		// d'énergie (à 200 % : plus de zone morte entre le calme et les passages qui envoient).
+		// Les 0,7 s d'écart et les 3 flashs par seconde restent la limite.
 		float fq = f->frequence[E_ECLAIRS];
+		float plus = fminf(1.f, fmaxf(0.f, fq - 1.f));
+		float s_coup = .65f - .25f * plus, s_caisse = .55f - .2f * plus, s_calme = .45f - .05f * plus;
 		if (f->actif[E_ECLAIRS] && fq > 0.f && f->depuis_eclair >= .7f && f->depuis_flash >= FLASH_MIN) {
 			float r = aleatoire(f);
 			if (drop)
 				lance_eclair(f, 1.f, asp);
-			else if (coup && act > .65f && r < .3f * fq)
+			else if (coup && act > s_coup && r < .3f * fq)
 				lance_eclair(f, .7f + .3f * act, asp);
-			else if (caisse && act > .55f && r < .2f * fq)
+			else if (caisse && act > s_caisse && r < .2f * fq)
 				lance_eclair(f, .6f + .3f * act, asp);
-			else if (coup && act < .45f && r < .04f * fq)
-				lance_eclair(f, .4f, asp);
+			else if (coup && act <= s_coup && act < fmaxf(s_calme, s_coup) && r < .04f * fq * (1.f + 3.f * plus))
+				lance_eclair(f, .4f + .2f * plus, asp);
 		}
 	}
 	f->pouls = fmaxf(f->pouls * powf(.85f, secondes * 60.f), coup ? 1.f : 0.f);
@@ -1468,6 +1564,11 @@ static void filtre_rendu(void *data, gs_effect_t *unused)
 		snprintf(nom, sizeof(nom), "fissure%d", k);
 		gs_effect_set_vec4(gs_effect_get_param_by_name(ei, nom), &f->fissures[k]);
 	}
+	if (f->traces_neuves) {
+		gs_texture_set_image(f->t_eclairs, (const uint8_t *)f->traces, TRACE_N * 4 * sizeof(float), false);
+		f->traces_neuves = false;
+	}
+	gs_effect_set_texture(gs_effect_get_param_by_name(ei, "traces"), f->t_eclairs);
 	for (int k = 0; k < NB_ECLAIRS; k++) {
 		const struct eclair *e = &f->eclairs[k];
 		char nom[16];

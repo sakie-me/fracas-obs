@@ -4,7 +4,7 @@
 
 Des visuels qui réagissent au son dans OBS, faits pour les sets de DJ. Tu poses un filtre sur ta scène, tu choisis ta source audio, et les effets tapent avec la musique. Ça tourne en direct, dans OBS.
 
-**[⬇ Télécharger Fracas](https://github.com/flrnce-me/fracas-obs/releases/latest)** : gratuit, pour Windows et Linux.
+**[⬇ Télécharger Fracas](https://github.com/flrnce-me/fracas-obs/releases/latest)** : gratuit, pour Windows, macOS et Linux.
 
 <p>
   <img src="docs/captures/fil-fissures.jpg" alt="Le fil et les fissures sur une forêt en feu" width="100%">
@@ -51,14 +51,16 @@ Prends le téléchargement de ton système sur [la page Releases](https://github
 
 - **Windows** : ferme OBS, puis lance `fracas-obs-…-windows-x64-installer.exe`. Il met tout au bon endroit et se désinstalle depuis « Applications installées ».
     Windows affiche « Windows a protégé votre ordinateur » ? C'est normal, il n'est pas signé (un certificat coûte cher, et Fracas est gratuit). Clique sur « Informations complémentaires », puis « Exécuter quand même ». Si tu veux vérifier ton téléchargement, son empreinte SHA-256 est écrite sur la page de la release.
+- **macOS** (puces Apple et Intel) : ferme OBS, puis ouvre `fracas-obs-…-macos-universal.pkg`. Il te faut **OBS 33 ou plus récent** : sous macOS 27, OBS 32 plante tout seul, avec ou sans Fracas.
+    macOS dit qu'Apple ne peut pas vérifier l'absence de logiciel malveillant ? C'est normal aussi, il n'est pas signé. Clique sur « OK », puis va dans Réglages Système > Confidentialité et sécurité, descends et clique sur « Ouvrir quand même ».
 - **Ubuntu, Debian, Mint** : installe le paquet `.deb`.
-- **Autres Linux, Arch compris** : pas encore de paquet, compile-le toi-même (voir plus bas), puis copie `fracas-obs` dans `~/.config/obs-studio/plugins/`.
+- **Tous les autres Linux** (Arch, CachyOS, Fedora, openSUSE…) : prends l'archive `linux-x86_64.tar.gz` et copie le dossier `fracas-obs` qu'elle contient dans `~/.config/obs-studio/plugins/`. Le pas-à-pas est dans l'archive, en anglais et en français. Il te faut OBS 32 ou plus récent.
 
-macOS et Flatpak ne sont pas pris en charge dans cette version.
+OBS en Flatpak (depuis Flathub) n'est pas pris en charge dans cette version : il ne voit pas le plugin.
 
 Puis relance OBS.
 
-Fracas est testé avec OBS 33 sous Windows et sous CachyOS. Les versions plus anciennes d'OBS et le paquet `.deb` n'ont pas encore été testés : si ça coince, dis-le-moi dans les Issues.
+Fracas est testé avec OBS 33 sous Windows, sous CachyOS et sur un MacBook M1. Les versions plus anciennes d'OBS n'ont pas encore été testées : si ça coince, dis-le-moi dans les Issues.
 
 ## Comment s'en servir
 
@@ -88,7 +90,7 @@ Il y a aussi un raccourci **drop maintenant** dans Paramètres > Raccourcis, ran
 - **Un son faible, ça passe** : si ta source arrive bas, l'analyse la remonte toute seule. Ça ne change que ce que les effets entendent, pas ce qui part sur ton stream.
 - **Flashs** : éclairs et rayons confondus, jamais plus de trois par seconde.
 - **Linux, carte NVIDIA, Wayland** : si OBS se ferme quand tu ouvres un projecteur plein écran, ça ne vient pas de Fracas, c'est un souci connu du pilote. Lance OBS avec `__NV_DISABLE_EXPLICIT_SYNC=1 obs`.
-- **Performance** : environ 1 ms par image avec tous les effets allumés, mesuré à 60 i/s sur une RTX 3060. Chez toi, ça peut varier.
+- **Performance** : environ 1 ms par image avec tous les effets allumés, mesuré à 60 i/s sur une RTX 3060. Sur un MacBook M1, ça tourne bien en 1080p à 60 i/s. Chez toi, ça peut varier : si des images sautent, coupe un ou deux effets.
 
 ## Ce que cette version ne fait pas
 
@@ -103,7 +105,7 @@ cmake --preset ubuntu-x86_64
 cmake --build --preset ubuntu-x86_64
 ```
 
-Le préréglage s'appelle `ubuntu`, mais il marche aussi sur CachyOS. Le plugin arrive dans `build_x86_64/rundir/RelWithDebInfo/`. Sous Windows, utilise le préréglage `windows-x64` avec Visual Studio 2022.
+Le préréglage s'appelle `ubuntu`, mais il marche aussi sur CachyOS. Le plugin arrive dans `build_x86_64/rundir/RelWithDebInfo/`. Sous Windows, utilise le préréglage `windows-x64` avec Visual Studio 2022. Sous macOS, le préréglage `macos` avec Xcode.
 
 ## Licence
 

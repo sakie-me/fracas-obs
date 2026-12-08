@@ -17,6 +17,13 @@
 !LICENSE
 !README.md
 !README.fr.md
+!/outils
+!/publication
+
+# Mot de passe de la VM de compilation : reste sur le poste
+/outils/windows/identifiants-vm.txt
+# Résultats du banc Mac
+/outils/mac-banc/resultats.json
 
 # Exclude lock files
 *.lock.json
