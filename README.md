@@ -4,7 +4,7 @@
 
 Audio-reactive visuals for OBS, made for DJ sets. You put a filter on your scene, you pick your audio source, and the effects hit with the music. It runs live, inside OBS.
 
-**[⬇ Download Fracas](https://github.com/flrnce-me/fracas-obs/releases/latest)**: free, for Windows, macOS and Linux.
+**[⬇ Download Fracas](https://github.com/sakie-me/fracas-obs/releases/latest)**: free, for Windows, macOS and Linux.
 
 <p>
   <img src="docs/captures/fil-fissures.jpg" alt="The wire and cracks over a burning forest" width="100%">
@@ -47,7 +47,7 @@ Don't turn everything on at once. It looks like shit and nobody can see your sce
 
 ## Install
 
-Grab the download for your system on [the Releases page](https://github.com/flrnce-me/fracas-obs/releases/latest).
+Grab the download for your system on [the Releases page](https://github.com/sakie-me/fracas-obs/releases/latest).
 
 - **Windows**: close OBS, then run `fracas-obs-…-windows-x64-installer.exe`. It puts everything in the right place and uninstalls from "Installed apps".
     Windows shows "Windows protected your PC"? That's expected, it isn't signed (a certificate is expensive, and Fracas is free). Click "More info", then "Run anyway". If you want to check your download, its SHA-256 hash is written on the release page.
@@ -109,4 +109,4 @@ The preset is called `ubuntu`, but it works on CachyOS too. The plugin ends up i
 
 ## License
 
-GPL-2.0-or-later, see [LICENSE](LICENSE). Made by [FLRNCE](https://flrnce.me/).
+GPL-2.0-or-later, see [LICENSE](LICENSE). Made by [SAKIΞ](https://sakie.me/).

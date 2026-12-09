@@ -4,7 +4,7 @@
 
 Des visuels qui réagissent au son dans OBS, faits pour les sets de DJ. Tu poses un filtre sur ta scène, tu choisis ta source audio, et les effets tapent avec la musique. Ça tourne en direct, dans OBS.
 
-**[⬇ Télécharger Fracas](https://github.com/flrnce-me/fracas-obs/releases/latest)** : gratuit, pour Windows, macOS et Linux.
+**[⬇ Télécharger Fracas](https://github.com/sakie-me/fracas-obs/releases/latest)** : gratuit, pour Windows, macOS et Linux.
 
 <p>
   <img src="docs/captures/fil-fissures.jpg" alt="Le fil et les fissures sur une forêt en feu" width="100%">
@@ -47,7 +47,7 @@ N'allume pas tout en même temps. C'est moche et on ne voit plus rien de ta scè
 
 ## Installation
 
-Prends le téléchargement de ton système sur [la page Releases](https://github.com/flrnce-me/fracas-obs/releases/latest).
+Prends le téléchargement de ton système sur [la page Releases](https://github.com/sakie-me/fracas-obs/releases/latest).
 
 - **Windows** : ferme OBS, puis lance `fracas-obs-…-windows-x64-installer.exe`. Il met tout au bon endroit et se désinstalle depuis « Applications installées ».
     Windows affiche « Windows a protégé votre ordinateur » ? C'est normal, il n'est pas signé (un certificat coûte cher, et Fracas est gratuit). Clique sur « Informations complémentaires », puis « Exécuter quand même ». Si tu veux vérifier ton téléchargement, son empreinte SHA-256 est écrite sur la page de la release.
@@ -109,4 +109,4 @@ Le préréglage s'appelle `ubuntu`, mais il marche aussi sur CachyOS. Le plugin 
 
 ## Licence
 
-GPL-2.0-or-later, voir [LICENSE](LICENSE). Fait par [FLRNCE](https://flrnce.me/).
+GPL-2.0-or-later, voir [LICENSE](LICENSE). Fait par [SAKIΞ](https://sakie.me/).
