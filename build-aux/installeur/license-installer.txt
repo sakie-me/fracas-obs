@@ -1,5 +1,5 @@
 FRACAS - LICENSE
-Fracas (c) 2026 FLRNCE. Free and open source.
+Fracas (c) 2026 SAKIE. Free and open source.
 
 In short (this summary is not legally binding, only the official text of
 the GNU GPL below is):

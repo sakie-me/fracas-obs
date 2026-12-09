@@ -68,4 +68,4 @@ Fracas est gratuit et libre, sous licence GNU GPL, version 2 ou
 ultérieure (fichier LICENSE). Seul le texte officiel de la GPL fait
 foi. Fracas est fourni tel quel, sans aucune garantie.
 
-Fracas (c) 2026 FLRNCE - https://flrnce.me/
+Fracas (c) 2026 SAKIΞ - https://sakie.me/

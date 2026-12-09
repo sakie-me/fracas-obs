@@ -11,8 +11,8 @@
 #ifndef MaVersion
   #define MaVersion   "0.0.2"
 #endif
-#define MonAuteur     "FLRNCE"
-#define MonSite       "https://flrnce.me/"
+#define MonAuteur     "SAKIE"
+#define MonSite       "https://sakie.me/"
 #define MonDossier    "fracas-obs"
 ; Dossier produit par : cmake --build build_x64 --config RelWithDebInfo
 #ifndef Rundir
